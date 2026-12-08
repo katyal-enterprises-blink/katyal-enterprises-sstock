@@ -3,170 +3,306 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Katyal Enterprises SSTOCK</title>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 <style>
 *{box-sizing:border-box}
-body{
-  margin:0;
-  font-family:Arial,sans-serif;
-  background:#101827;
-  color:white;
-  min-height:100vh;
-  display:flex;
-  justify-content:center;
-  align-items:center;
-  padding:20px;
+body{margin:0;padding:15px;background:#101827;color:white;font-family:Arial}
+.wrap{max-width:850px;margin:auto}
+.box{background:#1e293b;padding:18px;border-radius:12px;margin:12px 0}
+h1,h2{text-align:center}
+input,button{width:100%;padding:12px;margin:7px 0;border-radius:7px;border:1px solid #475569;font-size:16px}
+input{background:#0f172a;color:white}
+button{background:#16a34a;color:white;border:0;font-weight:bold}
+.secondary{background:#334155}
+.danger{background:#b91c1c}
+.product{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #475569}
+.product img{width:85px;height:85px;object-fit:cover;border-radius:8px}
+.info{flex:1;min-width:0}
+.price{color:#86efac;font-weight:bold}
+.small{color:#cbd5e1;font-size:13px}
+.actions{display:flex;gap:8px}
+.actions button{flex:1}
+#store,#admin,#invoice,#adminLogin{display:none}
+.invoice{background:white;color:#111;padding:20px;border-radius:8px}
+.invoice h2{color:#111}
+.invoice table{width:100%;border-collapse:collapse}
+.invoice td,.invoice th{border-bottom:1px solid #ddd;padding:8px;text-align:left}
+@media print{
+body{background:white;padding:0;color:black}
+body *{visibility:hidden}
+#invoice,#invoice *{visibility:visible}
+#invoice{display:block!important;position:absolute;left:0;top:0;width:100%;padding:0}
+#invoice button{display:none}
 }
-.container{
-  width:100%;
-  max-width:420px;
-  background:#1e293b;
-  padding:28px;
-  border-radius:16px;
-}
-h1{text-align:center;font-size:25px}
-.subtitle{text-align:center;color:#aab6c7}
-label{display:block;margin-top:18px}
-input{
-  width:100%;
-  padding:14px;
-  margin-top:8px;
-  border:1px solid #475569;
-  border-radius:8px;
-  background:#0f172a;
-  color:white;
-  font-size:16px;
-}
-button{
-  width:100%;
-  padding:14px;
-  margin-top:20px;
-  background:#16a34a;
-  border:0;
-  border-radius:8px;
-  color:white;
-  font-size:16px;
-  font-weight:bold;
-}
-button:disabled{opacity:.6}
-#message{text-align:center;margin-top:15px;color:#fbbf24}
-#dashboard{display:none}
 </style>
 </head>
-
 <body>
+<div class="wrap">
 
-<div class="container" id="loginBox">
-<h1>Katyal Enterprises</h1>
-<p class="subtitle">SSTOCK Admin Login</p>
-
-<label>Admin Email</label>
-<input type="email" id="email" placeholder="Enter admin email">
-
-<label>Password</label>
-<input type="password" id="password" placeholder="Enter password">
-
-<button id="loginBtn" onclick="login()">Login</button>
-<p id="message"></p>
+<div class="box" id="home">
+<h1>KATYAL ENTERPRISES</h1>
+<p style="text-align:center">SSTOCK</p>
+<button onclick="showStore()">Customer Store</button>
+<button class="secondary" onclick="showLogin()">Admin Login</button>
 </div>
 
-<div class="container" id="dashboard">
-<h1>Welcome Admin!</h1>
-<p class="subtitle">Katyal Enterprises SSTOCK</p>
-<p>Admin login successful.</p>
-<p id="adminStatus">Verifying admin access...</p>
-<button onclick="logout()">Logout</button>
+<div id="store">
+<div class="box">
+<h2>Our Products</h2>
+<button class="secondary" onclick="goHome()">Home</button>
+<div id="products">Loading products...</div>
+</div>
+<div class="box">
+<h2>My Cart</h2>
+<div id="cart"></div>
+<p id="cartTotal"></p>
+<input id="customerName" placeholder="Customer Name">
+<input id="customerPhone" type="tel" maxlength="10" placeholder="WhatsApp Mobile Number (10 digits)">
+<button onclick="placeOrder()">Place Order</button>
+<p id="storeMessage"></p>
+</div>
+</div>
+
+<div class="box" id="adminLogin">
+<h2>Admin Login</h2>
+<input id="email" type="email" placeholder="Admin Email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+<button class="secondary" onclick="goHome()">Back</button>
+<p id="loginMessage"></p>
+</div>
+
+<div id="admin">
+<div class="box">
+<h2>Admin Dashboard</h2>
+<button class="secondary" onclick="loadOrders()">Refresh Orders</button>
+<button class="danger" onclick="logout()">Logout</button>
+<h3>Pending Orders</h3>
+<div id="pendingOrders"></div>
+<h3>Completed Orders</h3>
+<div id="completedOrders"></div>
+<p id="adminMessage"></p>
+</div>
+</div>
+
+<div class="box" id="invoice">
+<div id="invoiceContent" class="invoice"></div>
+<button onclick="window.print()">Print / Download Invoice</button>
+<button class="secondary" onclick="showStore()">Back to Store</button>
+</div>
+
 </div>
 
 <script>
-const SUPABASE_URL =
-"https://kibmtzsycgcshyxwvazx.supabase.co";
+const SUPABASE_URL="https://kibmtzsycgcshyxwvazx.supabase.co";
+const SUPABASE_KEY="sb_publishable_kTX7g1awChSj717NKvaqAA_6Tjn2kkc";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
-const SUPABASE_KEY =
-"sb_publishable_kTX7g1awChSj717NKvaqAA_6Tjn2kkc";
+let products=[];
+let cart=[];
 
-const db = window.supabase.createClient(
-  SUPABASE_URL,
-  SUPABASE_KEY
-);
+function hideAll(){
+["home","store","adminLogin","admin","invoice"].forEach(id=>{
+document.getElementById(id).style.display="none";
+});
+}
+function goHome(){hideAll();document.getElementById("home").style.display="block";}
+function showLogin(){hideAll();document.getElementById("adminLogin").style.display="block";}
+async function showStore(){
+hideAll();
+document.getElementById("store").style.display="block";
+await loadProducts();
+}
+function money(n){return "₹"+Number(n||0).toFixed(2);}
+function safe(s){
+return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
 
-async function verifyAdmin(){
-  const {data:{session}} = await db.auth.getSession();
+async function loadProducts(){
+const area=document.getElementById("products");
+area.innerHTML="Loading...";
+const {data,error}=await db.from("customer_products")
+.select("id,product_name,category,mrp,selling_price,image_url,description");
+if(error){area.innerHTML="Products load nahi hue: "+safe(error.message);return;}
+products=data||[];
+if(!products.length){area.innerHTML="Abhi koi product available nahi hai.";return;}
+area.innerHTML=products.map(p=>`
+<div class="product">
+${p.image_url?`<img src="${safe(p.image_url)}" alt="">`:""}
+<div class="info">
+<b>${safe(p.product_name)}</b>
+<div class="small">${safe(p.category||"")}</div>
+<div class="price">${money(p.selling_price)}</div>
+${Number(p.mrp)>Number(p.selling_price)?`<div class="small"><s>${money(p.mrp)}</s></div>`:""}
+<div class="small">${safe(p.description||"")}</div>
+</div>
+<button onclick="addCart(${Number(p.id)})">Add</button>
+</div>`).join("");
+}
 
-  if(!session){
-    showLogin();
-    return;
-  }
+function addCart(id){
+const p=products.find(x=>Number(x.id)===id);
+if(!p)return;
+let item=cart.find(x=>x.id===id);
+if(item)item.qty++;
+else cart.push({id:p.id,name:p.product_name,price:Number(p.selling_price),qty:1});
+drawCart();
+}
+function changeQty(id,change){
+let item=cart.find(x=>x.id===id);
+if(!item)return;
+item.qty+=change;
+if(item.qty<=0)cart=cart.filter(x=>x.id!==id);
+drawCart();
+}
+function removeItem(id){
+cart=cart.filter(x=>x.id!==id);
+drawCart();
+}
+function drawCart(){
+const area=document.getElementById("cart");
+if(!cart.length){area.innerHTML="Your cart is empty.";document.getElementById("cartTotal").innerText="";return;}
+area.innerHTML=cart.map(x=>`
+<div class="product">
+<div class="info"><b>${safe(x.name)}</b><div>${money(x.price)} × ${x.qty}</div></div>
+<div class="actions">
+<button onclick="changeQty(${Number(x.id)},-1)">−</button>
+<button onclick="changeQty(${Number(x.id)},1)">+</button>
+<button class="danger" onclick="removeItem(${Number(x.id)})">×</button>
+</div>
+</div>`).join("");
+let total=cart.reduce((s,x)=>s+x.price*x.qty,0);
+document.getElementById("cartTotal").innerText="Grand Total: "+money(total);
+}
 
-  const {data,error} = await db.rpc("is_admin");
-
-  if(error || data !== true){
-    await db.auth.signOut();
-    showLogin();
-    document.getElementById("message").innerText =
-      "Admin permission verification failed.";
-    return;
-  }
-
-  showDashboard();
+async function placeOrder(){
+const name=document.getElementById("customerName").value.trim();
+const phone=document.getElementById("customerPhone").value.trim();
+const msg=document.getElementById("storeMessage");
+if(!cart.length){msg.innerText="Please add products to cart.";return;}
+if(name.length<2){msg.innerText="Please enter your name.";return;}
+if(!/^[0-9]{10}$/.test(phone)){msg.innerText="Enter a valid 10-digit WhatsApp number.";return;}
+msg.innerText="Placing order...";
+const items=cart.map(x=>({product_id:x.id,quantity:x.qty}));
+const {data,error}=await db.rpc("place_customer_order",{
+p_customer_name:name,
+p_whatsapp_number:phone,
+p_items:items
+});
+if(error){msg.innerText="Order failed: "+error.message;return;}
+const order=data;
+const rows=(order.items||[]).map(x=>`
+<tr>
+<td>${safe(x.product_name||x.name)}</td>
+<td>${safe(x.quantity)}</td>
+<td>${money(x.unit_price||x.selling_price)}</td>
+<td>${money(x.line_total)}</td>
+</tr>`).join("");
+document.getElementById("invoiceContent").innerHTML=`
+<h2>KATYAL ENTERPRISES</h2>
+<p style="text-align:center">Customer Invoice</p>
+<hr>
+<p><b>Order Number:</b> ${safe(order.order_number)}</p>
+<p><b>Date:</b> ${new Date().toLocaleString("en-IN")}</p>
+<p><b>Customer:</b> ${safe(order.customer_name)}</p>
+<p><b>WhatsApp:</b> ${safe(order.whatsapp_number)}</p>
+<table>
+<thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>
+<h3 style="text-align:right">Grand Total: ${money(order.total_amount)}</h3>
+<p><b>Status:</b> Pending</p>
+<p>Thank you for shopping with us!</p>
+<p class="small">This is an order invoice, not a GST tax invoice.</p>`;
+cart=[];
+drawCart();
+hideAll();
+document.getElementById("invoice").style.display="block";
 }
 
 async function login(){
-  const email = document.getElementById("email").value.trim();
-  const password = document.getElementById("password").value;
-  const message = document.getElementById("message");
-  const btn = document.getElementById("loginBtn");
-
-  if(!email || !password){
-    message.innerText = "Please enter email and password.";
-    return;
-  }
-
-  btn.disabled = true;
-  btn.innerText = "Logging in...";
-  message.innerText = "";
-
-  const {error} = await db.auth.signInWithPassword({
-    email:email,
-    password:password
-  });
-
-  if(error){
-    message.innerText = error.message;
-    btn.disabled = false;
-    btn.innerText = "Login";
-    return;
-  }
-
-  await verifyAdmin();
-
-  btn.disabled = false;
-  btn.innerText = "Login";
+const email=document.getElementById("email").value.trim();
+const password=document.getElementById("password").value;
+const msg=document.getElementById("loginMessage");
+msg.innerText="Logging in...";
+const {error}=await db.auth.signInWithPassword({email,password});
+if(error){msg.innerText=error.message;return;}
+const {data,error:adminError}=await db.rpc("is_admin");
+if(adminError||data!==true){
+await db.auth.signOut();
+msg.innerText="Admin verification failed.";
+return;
+}
+hideAll();
+document.getElementById("admin").style.display="block";
+await loadOrders();
 }
 
-function showLogin(){
-  document.getElementById("loginBox").style.display="block";
-  document.getElementById("dashboard").style.display="none";
+async function loadOrders(){
+const pending=document.getElementById("pendingOrders");
+const completed=document.getElementById("completedOrders");
+pending.innerHTML="Loading...";
+completed.innerHTML="Loading...";
+const {data:orders,error}=await db.from("orders")
+.select("id,order_number,customer_name,whatsapp_number,total_amount,status,created_at")
+.order("created_at",{ascending:false});
+if(error){
+pending.innerHTML="Orders load failed: "+safe(error.message);
+return;
+}
+pending.innerHTML="";
+completed.innerHTML="";
+for(const o of (orders||[])){
+const {data:items}=await db.from("order_items")
+.select("product_name,quantity,unit_price,line_total")
+.eq("order_id",o.id);
+const detail=(items||[]).map(i=>`
+<div class="small">${safe(i.product_name)} — ${i.quantity} × ${money(i.unit_price)} = ${money(i.line_total)}</div>`).join("");
+const card=document.createElement("div");
+card.className="box";
+card.innerHTML=`
+<b>${safe(o.order_number)}</b>
+<p>${safe(o.customer_name)} | ${safe(o.whatsapp_number)}</p>
+${detail}
+<p><b>Total: ${money(o.total_amount)}</b></p>
+<p class="small">${new Date(o.created_at).toLocaleString("en-IN")}</p>
+${o.status==="pending"?`<button onclick="completeOrder(${Number(o.id)})">Mark Completed & Deduct Stock</button>`:`<b>Completed</b>`}`;
+if(o.status==="pending")pending.appendChild(card);
+else completed.appendChild(card);
+}
+if(!pending.children.length)pending.innerHTML="No pending orders.";
+if(!completed.children.length)completed.innerHTML="No completed orders.";
 }
 
-function showDashboard(){
-  document.getElementById("loginBox").style.display="none";
-  document.getElementById("dashboard").style.display="block";
-  document.getElementById("adminStatus").innerText =
-    "Admin verified successfully.";
+async function completeOrder(id){
+if(!confirm("Order complete karna hai? Stock deduct hoga."))return;
+const msg=document.getElementById("adminMessage");
+msg.innerText="Updating order...";
+const {data,error}=await db.rpc("complete_order",{p_order_id:id});
+if(error){msg.innerText="Failed: "+error.message;return;}
+msg.innerText="Order completed successfully.";
+await loadOrders();
 }
 
 async function logout(){
-  await db.auth.signOut();
-  showLogin();
+await db.auth.signOut();
+goHome();
 }
-
-verifyAdmin();
+async function checkSession(){
+const {data:{session}}=await db.auth.getSession();
+if(!session)return;
+const {data,error}=await db.rpc("is_admin");
+if(!error&&data===true){
+hideAll();
+document.getElementById("admin").style.display="block";
+await loadOrders();
+}else{
+await db.auth.signOut();
+}
+}
+checkSession();
 </script>
-
 </body>
 </html>
