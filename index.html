@@ -8,7 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#101827;color:#fff;font-family:Arial,sans-serif;padding:14px}
+body{margin:0;padding:14px;background:#101827;color:#fff;font-family:Arial}
 .wrap{max-width:850px;margin:auto}
 .box{background:#1e293b;padding:16px;border-radius:12px;margin:12px 0}
 h1,h2{text-align:center}
@@ -68,7 +68,7 @@ body *{visibility:hidden}
 <h2>Admin Login</h2>
 <input id="email" type="email" placeholder="Admin Email">
 <input id="password" type="password" placeholder="Password">
-<button onclick="login()">Login</button>
+<button id="loginButton" onclick="login()">Login</button>
 <button class="secondary" onclick="goHome()">Back</button>
 <p id="loginMessage"></p>
 </div>
@@ -76,7 +76,7 @@ body *{visibility:hidden}
 <div id="admin">
 <div class="box">
 <h2>Admin Dashboard</h2>
-<button class="secondary" onclick="refreshAdmin()">Refresh</button>
+<button class="secondary" onclick="refreshAdmin()">Refresh Dashboard</button>
 <button class="danger" onclick="logout()">Logout</button>
 </div>
 
@@ -123,18 +123,45 @@ body *{visibility:hidden}
 const URL="https://kibmtzsycgcshyxwvazx.supabase.co";
 const KEY="sb_publishable_kTX7g1awChSj717NKvaqAA_6Tjn2kkc";
 const db=window.supabase.createClient(URL,KEY);
-let products=[],adminProducts=[],cart=[];
+
+let products=[];
+let adminProducts=[];
+let cart=[];
+let busy=false;
 
 function hideAll(){
 ["home","store","adminLogin","admin","invoice"].forEach(id=>{
 document.getElementById(id).style.display="none";
 });
 }
-function goHome(){hideAll();document.getElementById("home").style.display="block";}
-function showLogin(){hideAll();document.getElementById("adminLogin").style.display="block";}
-function money(n){return "₹"+Number(n||0).toFixed(2);}
+
+function goHome(){
+hideAll();
+document.getElementById("home").style.display="block";
+}
+
+function showLogin(){
+hideAll();
+document.getElementById("adminLogin").style.display="block";
+}
+
+function money(n){
+return "₹"+Number(n||0).toFixed(2);
+}
+
 function safe(s){
-return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+return String(s??"").replace(/[&<>"']/g,c=>({
+"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+}
+
+function timeout(promise,ms=15000){
+return Promise.race([
+promise,
+new Promise((_,reject)=>{
+setTimeout(()=>reject(new Error("Request timed out. Check your internet connection and try again.")),ms);
+})
+]);
 }
 
 async function showStore(){
@@ -142,14 +169,27 @@ hideAll();
 document.getElementById("store").style.display="block";
 await loadProducts();
 }
+
 async function loadProducts(){
 const el=document.getElementById("products");
 el.innerText="Loading products...";
-const {data,error}=await db.from("customer_products")
-.select("id,product_name,category,mrp,selling_price,image_url,description");
-if(error){el.innerText="Unable to load products: "+error.message;return;}
+
+try{
+const {data,error}=await timeout(
+db.from("customer_products").select(
+"id,product_name,category,mrp,selling_price,image_url,description"
+)
+);
+
+if(error)throw error;
+
 products=data||[];
-if(!products.length){el.innerText="No products are currently available.";return;}
+
+if(!products.length){
+el.innerText="No products are currently available.";
+return;
+}
+
 el.innerHTML=products.map(p=>`
 <div class="product">
 ${p.image_url?`<img src="${safe(p.image_url)}" alt="">`:""}
@@ -161,40 +201,72 @@ ${Number(p.mrp)>Number(p.selling_price)?`<div class="small"><s>${money(p.mrp)}</
 <div class="small">${safe(p.description||"")}</div>
 </div>
 <button onclick="addCart(${Number(p.id)})">Add</button>
-</div>`).join("");
+</div>
+`).join("");
+
+}catch(error){
+el.innerText="Unable to load products: "+error.message;
+}
 }
 
 function addCart(id){
 const p=products.find(x=>Number(x.id)===id);
 if(!p)return;
+
 let item=cart.find(x=>Number(x.id)===id);
+
 if(item)item.qty++;
-else cart.push({id:p.id,name:p.product_name,price:Number(p.selling_price),qty:1});
+else cart.push({
+id:p.id,
+name:p.product_name,
+price:Number(p.selling_price),
+qty:1
+});
+
 drawCart();
 }
+
 function changeQty(id,n){
 let item=cart.find(x=>Number(x.id)===id);
 if(!item)return;
+
 item.qty+=n;
-if(item.qty<=0)cart=cart.filter(x=>Number(x.id)!==id);
+
+if(item.qty<=0){
+cart=cart.filter(x=>Number(x.id)!==id);
+}
+
 drawCart();
 }
-function removeItem(id){cart=cart.filter(x=>Number(x.id)!==id);drawCart();}
+
+function removeItem(id){
+cart=cart.filter(x=>Number(x.id)!==id);
+drawCart();
+}
+
 function drawCart(){
 const el=document.getElementById("cart");
+
 if(!cart.length){
 el.innerText="Your cart is empty.";
 document.getElementById("cartTotal").innerText="";
 return;
 }
+
 el.innerHTML=cart.map(x=>`
 <div class="product">
-<div class="info"><b>${safe(x.name)}</b><div>${money(x.price)} × ${x.qty}</div></div>
+<div class="info">
+<b>${safe(x.name)}</b>
+<div>${money(x.price)} × ${x.qty}</div>
+</div>
 <div class="actions">
 <button onclick="changeQty(${Number(x.id)},-1)">−</button>
 <button onclick="changeQty(${Number(x.id)},1)">+</button>
 <button class="danger" onclick="removeItem(${Number(x.id)})">×</button>
-</div></div>`).join("");
+</div>
+</div>
+`).join("");
+
 document.getElementById("cartTotal").innerText=
 "Grand Total: "+money(cart.reduce((s,x)=>s+x.price*x.qty,0));
 }
@@ -203,66 +275,148 @@ async function placeOrder(){
 const name=document.getElementById("customerName").value.trim();
 const phone=document.getElementById("customerPhone").value.trim();
 const msg=document.getElementById("storeMessage");
-if(!cart.length){msg.innerText="Please add products to your cart.";return;}
-if(name.length<2){msg.innerText="Please enter your name.";return;}
-if(!/^[0-9]{10}$/.test(phone)){msg.innerText="Enter a valid 10-digit WhatsApp number.";return;}
+
+if(!cart.length){
+msg.innerText="Please add products to your cart.";
+return;
+}
+
+if(name.length<2){
+msg.innerText="Please enter your name.";
+return;
+}
+
+if(!/^[0-9]{10}$/.test(phone)){
+msg.innerText="Enter a valid 10-digit WhatsApp number.";
+return;
+}
+
 msg.innerText="Placing order...";
-const {data,error}=await db.rpc("place_customer_order",{
+
+try{
+const {data,error}=await timeout(
+db.rpc("place_customer_order",{
 p_customer_name:name,
 p_whatsapp_number:phone,
-p_items:cart.map(x=>({product_id:x.id,quantity:x.qty}))
-});
-if(error){msg.innerText="Order failed: "+error.message;return;}
-const o=data;
+p_items:cart.map(x=>({
+product_id:x.id,
+quantity:x.qty
+}))
+})
+);
+
+if(error)throw error;
+
+const o=Array.isArray(data)?data[0]:data;
+
+if(!o||!o.order_number)throw new Error("Order response was incomplete.");
+
 const rows=(o.items||[]).map(x=>`
-<tr><td>${safe(x.product_name||x.name)}</td>
+<tr>
+<td>${safe(x.product_name||x.name)}</td>
 <td>${safe(x.quantity)}</td>
-<td>${money(x.unit_price||x.selling_price)}</td>
-<td>${money(x.line_total)}</td></tr>`).join("");
+<td>${money(x.unit_price??x.selling_price)}</td>
+<td>${money(x.line_total)}</td>
+</tr>
+`).join("");
+
 document.getElementById("invoiceContent").innerHTML=`
 <h2>KATYAL ENTERPRISES</h2>
-<p style="text-align:center">Customer Invoice</p><hr>
+<p style="text-align:center">Customer Invoice</p>
+<hr>
 <p><b>Order Number:</b> ${safe(o.order_number)}</p>
 <p><b>Date:</b> ${new Date().toLocaleString("en-IN")}</p>
 <p><b>Customer:</b> ${safe(o.customer_name)}</p>
 <p><b>WhatsApp:</b> ${safe(o.whatsapp_number)}</p>
-<table><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>${rows}</table>
+<table>
+<tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr>
+${rows}
+</table>
 <h3 style="text-align:right">Grand Total: ${money(o.total_amount)}</h3>
 <p>Status: Pending</p>
 <p>Thank you for shopping with us!</p>
-<p>This is an order invoice, not a GST tax invoice.</p>`;
+<p>This is an order invoice, not a GST tax invoice.</p>
+`;
+
 cart=[];
 drawCart();
+
 hideAll();
 document.getElementById("invoice").style.display="block";
+
+}catch(error){
+msg.innerText="Order failed: "+error.message;
+}
 }
 
 async function login(){
+if(busy)return;
+busy=true;
+
 const msg=document.getElementById("loginMessage");
-msg.innerText="Logging in...";
-const {error}=await db.auth.signInWithPassword({
-email:document.getElementById("email").value.trim(),
-password:document.getElementById("password").value
-});
-if(error){msg.innerText=error.message;return;}
-const {data,error:checkError}=await db.rpc("is_admin");
-if(checkError||data!==true){
-await db.auth.signOut();
-msg.innerText="Admin verification failed.";
+const button=document.getElementById("loginButton");
+const email=document.getElementById("email").value.trim();
+const password=document.getElementById("password").value;
+
+if(!email||!password){
+msg.innerText="Please enter email and password.";
+busy=false;
 return;
 }
+
+button.disabled=true;
+msg.innerText="Connecting to server...";
+
+try{
+const result=await timeout(
+db.auth.signInWithPassword({email,password})
+);
+
+if(result.error)throw result.error;
+
+msg.innerText="Verifying admin access...";
+
+const check=await timeout(db.rpc("is_admin"));
+
+if(check.error)throw check.error;
+
+if(check.data!==true){
+await db.auth.signOut();
+throw new Error("Admin verification failed. This account is not authorized.");
+}
+
 hideAll();
 document.getElementById("admin").style.display="block";
+msg.innerText="";
+
 await refreshAdmin();
+
+}catch(error){
+msg.innerText="Login failed: "+(error.message||"Unknown error");
+}
+
+button.disabled=false;
+busy=false;
 }
 
 async function loadAdminProducts(){
 const el=document.getElementById("adminProducts");
 el.innerText="Loading...";
-const {data,error}=await db.from("admin_products").select("*").order("id",{ascending:false});
-if(error){el.innerText="Unable to load admin products: "+error.message;return;}
+
+try{
+const {data,error}=await timeout(
+db.from("admin_products").select("*").order("id",{ascending:false})
+);
+
+if(error)throw error;
+
 adminProducts=data||[];
-if(!adminProducts.length){el.innerText="No products added yet.";return;}
+
+if(!adminProducts.length){
+el.innerText="No products added yet.";
+return;
+}
+
 el.innerHTML=adminProducts.map(p=>`
 <div class="product">
 <div class="info">
@@ -273,19 +427,30 @@ el.innerHTML=adminProducts.map(p=>`
 </div>
 <button onclick="editProduct(${Number(p.id)})">Edit</button>
 <button class="danger" onclick="deleteProduct(${Number(p.id)})">Delete</button>
-</div>`).join("");
+</div>
+`).join("");
+
+}catch(error){
+el.innerText="Unable to load admin products: "+error.message;
+}
 }
 
 function clearForm(){
-["editId","pName","pBarcode","pCategory","pPurchase","pMrp","pSelling","pStock","pImage","pDescription"].forEach(id=>{
+[
+"editId","pName","pBarcode","pCategory","pPurchase",
+"pMrp","pSelling","pStock","pImage","pDescription"
+].forEach(id=>{
 document.getElementById(id).value="";
 });
+
 document.getElementById("formTitle").innerText="Add Product";
 document.getElementById("productMessage").innerText="";
 }
+
 function editProduct(id){
 const p=adminProducts.find(x=>Number(x.id)===id);
 if(!p)return;
+
 document.getElementById("editId").value=p.id;
 document.getElementById("pName").value=p.product_name||"";
 document.getElementById("pBarcode").value=p.barcode||"";
@@ -296,6 +461,7 @@ document.getElementById("pSelling").value=p.selling_price??0;
 document.getElementById("pStock").value=p.stock_quantity??0;
 document.getElementById("pImage").value=p.image_url||"";
 document.getElementById("pDescription").value=p.description||"";
+
 document.getElementById("formTitle").innerText="Edit Product";
 window.scrollTo({top:0,behavior:"smooth"});
 }
@@ -304,14 +470,22 @@ async function saveProduct(){
 const msg=document.getElementById("productMessage");
 const name=document.getElementById("pName").value.trim();
 const barcode=document.getElementById("pBarcode").value.trim();
+
 const purchase=Number(document.getElementById("pPurchase").value);
 const mrp=Number(document.getElementById("pMrp").value);
 const selling=Number(document.getElementById("pSelling").value);
 const stock=Number(document.getElementById("pStock").value);
-if(!name){msg.innerText="Product name is required.";return;}
-if([purchase,mrp,selling,stock].some(x=>!Number.isFinite(x)||x<0)||!Number.isInteger(stock)){
-msg.innerText="Enter valid prices and whole-number stock.";return;
+
+if(!name){
+msg.innerText="Product name is required.";
+return;
 }
+
+if([purchase,mrp,selling,stock].some(x=>!Number.isFinite(x)||x<0)||!Number.isInteger(stock)){
+msg.innerText="Enter valid prices and whole-number stock.";
+return;
+}
+
 const row={
 product_name:name,
 barcode:barcode||null,
@@ -325,81 +499,143 @@ description:document.getElementById("pDescription").value.trim()||null,
 is_active:true,
 updated_at:new Date().toISOString()
 };
+
 const id=document.getElementById("editId").value;
 msg.innerText="Saving...";
+
+try{
 const result=id
-?await db.from("products").update(row).eq("id",id)
-:await db.from("products").insert(row);
-if(result.error){msg.innerText="Save failed: "+result.error.message;return;}
+?await timeout(db.from("products").update(row).eq("id",id))
+:await timeout(db.from("products").insert(row));
+
+if(result.error)throw result.error;
+
 msg.innerText="Product saved successfully.";
 clearForm();
 await loadAdminProducts();
+
+}catch(error){
+msg.innerText="Save failed: "+error.message;
+}
 }
 
 async function deleteProduct(id){
 if(!confirm("Are you sure you want to delete this product?"))return;
-const {error}=await db.from("products").delete().eq("id",id);
-if(error){alert("Delete failed: "+error.message);return;}
+
+try{
+const {error}=await timeout(
+db.from("products").delete().eq("id",id)
+);
+
+if(error)throw error;
+
 alert("Product deleted successfully.");
 await loadAdminProducts();
+
+}catch(error){
+alert("Delete failed: "+error.message);
+}
 }
 
 async function loadOrders(){
 const pending=document.getElementById("pendingOrders");
 const completed=document.getElementById("completedOrders");
+
 pending.innerText="Loading...";
 completed.innerText="Loading...";
-const {data:orders,error}=await db.from("orders")
+
+try{
+const {data:orders,error}=await timeout(
+db.from("orders")
 .select("id,order_number,customer_name,whatsapp_number,total_amount,status,created_at")
-.order("created_at",{ascending:false});
-if(error){pending.innerText="Unable to load orders: "+error.message;return;}
+.order("created_at",{ascending:false})
+);
+
+if(error)throw error;
+
 pending.innerHTML="";
 completed.innerHTML="";
+
 for(const o of orders||[]){
-const {data:items}=await db.from("order_items")
+const {data:items,error:itemError}=await timeout(
+db.from("order_items")
 .select("product_name,quantity,unit_price,line_total")
-.eq("order_id",o.id);
-const details=(items||[]).map(i=>
-`<p class="small">${safe(i.product_name)} — ${i.quantity} × ${money(i.unit_price)} = ${money(i.line_total)}</p>`
-).join("");
+.eq("order_id",o.id)
+);
+
+if(itemError)throw itemError;
+
+const details=(items||[]).map(i=>`
+<p class="small">
+${safe(i.product_name)} — ${i.quantity} × ${money(i.unit_price)} = ${money(i.line_total)}
+</p>
+`).join("");
+
 const card=document.createElement("div");
 card.className="box";
+
 card.innerHTML=`
 <b>${safe(o.order_number)}</b>
 <p>${safe(o.customer_name)} | ${safe(o.whatsapp_number)}</p>
 ${details}
 <b>Total: ${money(o.total_amount)}</b>
 <p class="small">${new Date(o.created_at).toLocaleString("en-IN")}</p>
-${o.status==="pending"?`<button onclick="completeOrder(${Number(o.id)})">Mark Completed & Deduct Stock</button>`:"<b>Completed</b>"}`;
+${o.status==="pending"
+?`<button onclick="completeOrder(${Number(o.id)})">Mark Completed & Deduct Stock</button>`
+:"<b>Completed</b>"}
+`;
+
 if(o.status==="pending")pending.appendChild(card);
 else completed.appendChild(card);
 }
+
 if(!pending.children.length)pending.innerText="No pending orders.";
 if(!completed.children.length)completed.innerText="No completed orders.";
+
+}catch(error){
+pending.innerText="Unable to load orders: "+error.message;
+}
 }
 
 async function completeOrder(id){
 if(!confirm("Complete this order and deduct stock?"))return;
+
 const msg=document.getElementById("adminMessage");
 msg.innerText="Updating order...";
-const {error}=await db.rpc("complete_order",{p_order_id:id});
-if(error){msg.innerText="Unable to complete order: "+error.message;return;}
+
+try{
+const {error}=await timeout(
+db.rpc("complete_order",{p_order_id:id})
+);
+
+if(error)throw error;
+
 msg.innerText="Order completed successfully.";
 await refreshAdmin();
+
+}catch(error){
+msg.innerText="Unable to complete order: "+error.message;
+}
 }
 
 async function refreshAdmin(){
 await loadAdminProducts();
 await loadOrders();
 }
+
 async function logout(){
 await db.auth.signOut();
 goHome();
 }
+
 async function checkSession(){
-const {data:{session}}=await db.auth.getSession();
+try{
+const {data:{session}}=await timeout(db.auth.getSession());
+
 if(!session)return;
-const {data,error}=await db.rpc("is_admin");
+
+const {data,error}=await timeout(db.rpc("is_admin"));
+
 if(!error&&data===true){
 hideAll();
 document.getElementById("admin").style.display="block";
@@ -407,7 +643,11 @@ await refreshAdmin();
 }else{
 await db.auth.signOut();
 }
+}catch(error){
+console.error("Session check failed:",error);
 }
+}
+
 checkSession();
 </script>
 </body>
